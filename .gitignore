@@ -1,0 +1,18 @@
+# Binaries & build artifacts
+/ghost-env
+/ghost-env.exe
+/dist/
+*.exe
+*.out
+*.test
+
+# Secrets & local env files (never commit real secrets)
+.env
+.env.*
+!.env.example
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

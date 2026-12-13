@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        go: ["1.24", "1.26"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test (POSIX with race detector)
+        if: runner.os != 'Windows'
+        run: go test -race -v ./...
+
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        run: go test -v ./...
+
+      - name: Build CLI
+        run: go build -v ./cmd/ghost-env

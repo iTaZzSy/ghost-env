@@ -1,0 +1,8 @@
+auto_detect_secrets: true
+redact_stdout: true
+
+rules:
+  - env: OPENAI_API_KEY
+    redact_logs: true
+    allow_hosts:
+      - 127.0.0.1

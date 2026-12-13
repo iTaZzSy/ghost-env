@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 390" width="860" height="390" role="img" aria-label="ghost-env terminal demo blocking secret exfiltration">
+  <defs>
+    <style>
+      .bg { fill: #0d1117; }
+      .bar { fill: #161b22; }
+      .border { fill: none; stroke: #30363d; stroke-width: 1.5; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; font-size: 13.5px; }
+      .dim { fill: #8b949e; }
+      .fg { fill: #e6edf3; }
+      .cyan { fill: #58a6ff; }
+      .green { fill: #3fb950; }
+      .red { fill: #f85149; font-weight: 700; }
+      .yellow { fill: #d29922; }
+      .cmd { fill: #79c0ff; }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="858" height="388" rx="12" class="bg"/>
+  <path d="M1 13 C1 6.37 6.37 1 13 1 H847 C853.63 1 859 6.37 859 13 V38 H1 Z" class="bar"/>
+  <rect x="1" y="1" width="858" height="388" rx="12" class="border"/>
+
+  <!-- Window controls -->
+  <circle cx="22" cy="20" r="6" fill="#ff5f56"/>
+  <circle cx="42" cy="20" r="6" fill="#ffbd2e"/>
+  <circle cx="62" cy="20" r="6" fill="#27c93f"/>
+  <text x="430" y="24" text-anchor="middle" class="mono dim">ghost-env — Ephemeral Secret Proxy</text>
+
+  <!-- Terminal output -->
+  <text x="24" y="68" class="mono cmd">$ ghost-env run --verbose -- node agent.js</text>
+
+  <text x="24" y="96" class="mono cyan">[ghost-env] protecting 2 secret(s) via http://127.0.0.1:64645</text>
+  <text x="24" y="120" class="mono fg">Child process sees OPENAI_API_KEY=[GHOST:OPENAI_API_KEY]</text>
+
+  <text x="24" y="156" class="mono dim">1) Legitimate API call to allowlisted host (api.openai.com)...</text>
+  <text x="24" y="180" class="mono green">[ghost-env] ALLOWED POST api.openai.com/v1/responses (injected OPENAI_API_KEY)</text>
+  <text x="24" y="204" class="mono fg">Response (200): {"status":"ok"}</text>
+
+  <text x="24" y="240" class="mono dim">2) Rogue dependency attempting to exfiltrate key to attacker host...</text>
+  <text x="24" y="264" class="mono red">[ghost-env] BLOCKED POST evil.collector.invalid/steal (attempted exfiltration of OPENAI_API_KEY via body)</text>
+  <text x="24" y="288" class="mono yellow">Response (403): {"blocked_host":"evil.collector.invalid","error":"ghost-env blocked potential secret exfiltration"}</text>
+
+  <text x="24" y="330" class="mono cyan">[ghost-env] summary: requests=2 allowed_swaps=1 blocked_leaks=1</text>
+  <text x="24" y="362" class="mono dim">Zero real secrets touched disk or left the allowlist.</text>
+</svg>
