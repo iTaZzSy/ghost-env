@@ -5,17 +5,20 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/iTaZzSy/ghost-env/internal/config"
+	"github.com/iTaZzSy/ghost-env/internal/proxy"
 	"github.com/iTaZzSy/ghost-env/internal/vault"
 )
 
@@ -126,21 +129,25 @@ func TestRunnerEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
+	auditFile := filepath.Join(t.TempDir(), "audit.json")
+
 	res, err := Run(ctx, Options{
-		Command:     exe,
-		Args:        []string{"-test.run=^TestHelperChildProcess$"},
-		Vault:       v,
-		Config:      cfg,
-		Verbose:     true,
-		UpstreamTLS: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
-		Stdout:      &stdout,
-		Stderr:      &stderr,
+		Command:       exe,
+		Args:          []string{"-test.run=^TestHelperChildProcess$"},
+		Vault:         v,
+		Config:        cfg,
+		Verbose:       true,
+		FailOnLeak:    true,
+		AuditJSONPath: auditFile,
+		UpstreamTLS:   &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+		Stdout:        &stdout,
+		Stderr:        &stderr,
 	})
 	if err != nil {
 		t.Fatalf("runner.Run error: %v\nstderr:\n%s", err, stderr.String())
 	}
-	if res.ExitCode != 0 {
-		t.Fatalf("child exited with %d\nstdout:\n%s\nstderr:\n%s", res.ExitCode, stdout.String(), stderr.String())
+	if res.ExitCode != 3 {
+		t.Fatalf("expected FailOnLeak exit code 3, got %d\nstdout:\n%s\nstderr:\n%s", res.ExitCode, stdout.String(), stderr.String())
 	}
 	if seenAuth != "Bearer "+realKey {
 		t.Fatalf("expected allowed server to receive real key, got %q", seenAuth)
@@ -156,5 +163,20 @@ func TestRunnerEndToEnd(t *testing.T) {
 	}
 	if res.Stats.AllowedSwaps != 1 || res.Stats.BlockedLeaks != 1 {
 		t.Fatalf("unexpected stats: %+v", res.Stats)
+	}
+
+	auditBytes, err := os.ReadFile(auditFile)
+	if err != nil {
+		t.Fatalf("read audit.json: %v", err)
+	}
+	if strings.Contains(string(auditBytes), realKey) {
+		t.Fatal("real secret must never appear in audit.json")
+	}
+	var parsedAudit proxy.Stats
+	if err := json.Unmarshal(auditBytes, &parsedAudit); err != nil {
+		t.Fatalf("parse audit.json: %v", err)
+	}
+	if parsedAudit.BlockedLeaks != 1 || parsedAudit.AllowedSwaps != 1 {
+		t.Fatalf("unexpected audit.json stats: %+v", parsedAudit)
 	}
 }

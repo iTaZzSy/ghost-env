@@ -13,7 +13,7 @@ import (
 	"github.com/iTaZzSy/ghost-env/internal/vault"
 )
 
-var version = "0.1.0"
+var version = "0.2.0"
 
 func main() {
 	os.Exit(runCLI(os.Args[1:]))
@@ -47,10 +47,12 @@ func runCLI(args []string) int {
 
 func cmdRun(args []string) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
-	envPath := fs.String("env", ".env", "path to .env file")
+	envPath := fs.String("env", ".env", "comma-separated paths to .env files")
 	cfgPath := fs.String("config", "", "path to ghost.yaml or ghost.json (optional)")
 	verbose := fs.Bool("verbose", false, "log allowed token swaps and passthrough requests")
 	quiet := fs.Bool("quiet", false, "suppress startup and summary banners")
+	failOnLeak := fs.Bool("fail-on-leak", false, "exit with code 3 if any secret exfiltration attempt was blocked")
+	auditJSON := fs.String("audit-json", "", "write session proxy audit summary JSON to file")
 
 	var allowFlags multiStringFlag
 	fs.Var(&allowFlags, "allow", "allow host override in KEY=host1,host2 format (repeatable)")
@@ -78,12 +80,14 @@ func cmdRun(args []string) int {
 	}
 
 	res, err := runner.Run(context.Background(), runner.Options{
-		Command: cmdArgs[0],
-		Args:    cmdArgs[1:],
-		Vault:   v,
-		Config:  cfg,
-		Verbose: *verbose,
-		Quiet:   *quiet,
+		Command:       cmdArgs[0],
+		Args:          cmdArgs[1:],
+		Vault:         v,
+		Config:        cfg,
+		Verbose:       *verbose,
+		Quiet:         *quiet,
+		FailOnLeak:    *failOnLeak,
+		AuditJSONPath: *auditJSON,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -194,18 +198,35 @@ func loadVaultAndConfig(envPath, cfgPath string, cliAllow map[string][]string) (
 	return v, cfg, resolvedCfg, nil
 }
 
-func loadOptionalEnv(path string) ([]config.EnvEntry, error) {
-	if path == "" {
+func loadOptionalEnv(paths string) ([]config.EnvEntry, error) {
+	if strings.TrimSpace(paths) == "" {
 		return nil, nil
 	}
-	entries, err := config.ParseEnvFile(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) && path == ".env" {
-			return nil, nil
+	var merged []config.EnvEntry
+	seen := make(map[string]int)
+
+	for _, raw := range strings.Split(paths, ",") {
+		p := strings.TrimSpace(raw)
+		if p == "" {
+			continue
 		}
-		return nil, err
+		entries, err := config.ParseEnvFile(p)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) && p == ".env" {
+				continue
+			}
+			return nil, err
+		}
+		for _, e := range entries {
+			if idx, ok := seen[e.Key]; ok {
+				merged[idx].Value = e.Value
+			} else {
+				seen[e.Key] = len(merged)
+				merged = append(merged, e)
+			}
+		}
 	}
-	return entries, nil
+	return merged, nil
 }
 
 func parseAllowFlags(items []string) (map[string][]string, error) {
@@ -257,10 +278,12 @@ Usage:
   ghost-env version
 
 Flags (run):
-  --env string      Path to .env file (default ".env")
-  --config string   Path to ghost.yaml or ghost.json
-  --allow value     Allow host override: KEY=host1,host2 (repeatable)
-  --verbose         Print allowed token swaps and passthrough requests
-  --quiet           Suppress startup and summary banners
+  --env string          Comma-separated paths to .env files (default ".env")
+  --config string       Path to ghost.yaml or ghost.json
+  --allow value         Allow host override: KEY=host1,host2 (repeatable)
+  --fail-on-leak        Exit with code 3 if any secret exfiltration was blocked
+  --audit-json string   Write JSON session audit report to file
+  --verbose             Print allowed token swaps and passthrough requests
+  --quiet               Suppress startup and summary banners
 `)
 }

@@ -103,6 +103,12 @@ Or override allowlists inline without a config file:
 ghost-env run --allow MY_API_KEY=api.example.com,*.trusted.dev -- python app.py
 ```
 
+In CI/CD pipelines or untrusted package installs, fail the run automatically if any exfiltration is attempted and save a JSON audit report (containing zero secret values):
+
+```bash
+ghost-env run --env .env,.env.local --fail-on-leak --audit-json audit.json -- npm test
+```
+
 ---
 
 ## Try the Live Leak Demo

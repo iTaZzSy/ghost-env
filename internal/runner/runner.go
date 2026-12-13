@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -25,15 +26,17 @@ import (
 
 // Options configures a sandboxed child process execution.
 type Options struct {
-	Command     string
-	Args        []string
-	Vault       *vault.Vault
-	Config      config.Config
-	Verbose     bool
-	Quiet       bool
-	UpstreamTLS *tls.Config // Optional; used mainly in tests.
-	Stdout      io.Writer
-	Stderr      io.Writer
+	Command       string
+	Args          []string
+	Vault         *vault.Vault
+	Config        config.Config
+	Verbose       bool
+	Quiet         bool
+	FailOnLeak    bool
+	AuditJSONPath string
+	UpstreamTLS   *tls.Config // Optional; used mainly in tests.
+	Stdout        io.Writer
+	Stderr        io.Writer
 }
 
 // Result captures the exit code and proxy audit summary of a run.
@@ -174,15 +177,40 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	}
 
 	stats := prx.Stats()
+	if opts.AuditJSONPath != "" {
+		if err := writeAuditJSON(opts.AuditJSONPath, stats); err != nil {
+			fmt.Fprintf(stderr, "[ghost-env] warning: failed to write audit log %s: %v\n", opts.AuditJSONPath, err)
+		}
+	}
 	if !opts.Quiet && (opts.Verbose || stats.BlockedLeaks > 0) {
 		fmt.Fprintf(stderr, "[ghost-env] summary: requests=%d allowed_swaps=%d blocked_leaks=%d\n",
 			stats.TotalRequests, stats.AllowedSwaps, stats.BlockedLeaks)
+	}
+	if opts.FailOnLeak && stats.BlockedLeaks > 0 && exitCode == 0 {
+		exitCode = 3
+		if !opts.Quiet {
+			fmt.Fprintf(stderr, "[ghost-env] failing run with exit code 3 due to %d blocked secret exfiltration attempt(s)\n",
+				stats.BlockedLeaks)
+		}
 	}
 
 	return Result{
 		ExitCode: exitCode,
 		Stats:    stats,
 	}, nil
+}
+
+func writeAuditJSON(path string, stats proxy.Stats) error {
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	data, err := json.MarshalIndent(stats, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0o600)
 }
 
 func buildChildEnv(baseEnv []string, overrides []config.EnvEntry, proxyURL, caPath string) []string {
